@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Reading Shelf</title>
+<meta name="claude:search" content="A personal reading tracker drawn as a wooden bookshelf, where every book you have read stands as a spine sized by its page count. Add books by typing a title, author or ISBN, or by photographing a cover; the page searches Open Library and Goodreads and asks Claude to read the photo. Switch between shelf, face-out covers, a list and a year-by-year record. A private alternative to Goodreads.">
+<style>
+/* VOICE: quiet, bookish, personal; a reader's own room, not a store
+   IDEA: a wall of wooden shelves you arrange by hand
+   PICTURE: the shelf itself, spines with real thickness from page counts
+   COLOUR and TYPE: paper ground, walnut planks, one library-stamp blue; serif titles, plain sans body
+   LAYOUT: title and add bar, then the shelf as the first screen, details slide in from the side */
+:root{--bg:#f3f1ec;--ink:#1c1b19;--muted:#67635b;--card:#fbfaf7;--line:#dedad1;--wood:#8f6239;--wood-dark:#5c3d22;--wall:#e8e4da;--accent:#2a4fa0;--ok:#2f6b4f;--shadow:rgba(40,25,10,.2);
+--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#141412;--ink:#ece9e2;--muted:#a19c92;--card:#1d1c19;--line:#312f2a;--wood:#6a4729;--wood-dark:#3a2716;--wall:#1a1916;--accent:#93abec;--ok:#86c3a3;--shadow:rgba(0,0,0,.55)}}
+:root[data-theme="dark"]{--bg:#141412;--ink:#ece9e2;--muted:#a19c92;--card:#1d1c19;--line:#312f2a;--wood:#6a4729;--wood-dark:#3a2716;--wall:#1a1916;--accent:#93abec;--ok:#86c3a3;--shadow:rgba(0,0,0,.55)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.5;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <div style="max-width:1100px;margin:0 auto;padding:28px 16px 8px">
+    <h1 style="margin:0 0 4px;font-family:var(--serif);font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.05;text-wrap:balance">My Reading Shelf</h1>
+    <p id="stats" style="margin:0 0 18px;color:var(--muted)">A shelf of what you have read. Add a book by name or by photographing its cover.</p>
+    <form id="addForm" role="search" style="display:flex;gap:8px;flex-wrap:wrap;align-items:stretch">
+      <label for="q" style="position:absolute;left:-9999px">Find a book by title, author or ISBN</label>
+      <input id="q" type="search" autocomplete="off" placeholder="Title, author or ISBN" style="flex:1 1 240px;min-height:46px;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:16px">
+      <button type="submit" style="min-height:46px;padding:0 18px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer">Search</button>
+      <label id="photoBtn" style="display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        Photograph a cover
+        <input id="photo" type="file" accept="image/*" capture="environment" style="position:absolute;width:1px;height:1px;opacity:0">
+      </label>
+    </form>
+    <p id="avail" style="margin:8px 0 0;font-size:13px;color:var(--muted)">Searches ask Open Library and Goodreads. A cover photo is read for its barcode first, then by Claude.</p>
+  </div>
+</header>
+
+<style>
+.wrap{max-width:1100px;margin:0 auto;padding:0 16px}
+#finder{display:none;margin-top:14px}
+#finder.open{display:block}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.finder-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
+.finder-head p{margin:0;color:var(--muted);font-size:14px}
+.x{border:0;background:transparent;cursor:pointer;font-size:24px;line-height:1;color:var(--muted);min-width:44px;min-height:44px}
+.photo-row{display:flex;gap:14px;align-items:flex-start;margin-bottom:12px;flex-wrap:wrap}
+.photo-row img{width:84px;height:120px;object-fit:cover;border-radius:4px;box-shadow:0 2px 8px var(--shadow)}
+.read-as{flex:1 1 220px}
+.read-as label,.mini label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+.line{display:flex;gap:8px;flex-wrap:wrap}
+.line input,.mini input{flex:1 1 160px;padding:10px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px}
+.btn{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.danger{color:#b3261e;border-color:#b3261e;background:transparent}
+.steps{list-style:none;margin:0 0 10px;padding:0;font-size:14px;color:var(--muted)}
+.steps li::before{content:"○ "}
+.steps li.done::before{content:"✓ ";color:var(--ok)}
+.steps li.now{color:var(--ink)}
+.steps li.now::before{content:"● ";color:var(--accent)}
+.results{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.cand{display:flex;gap:10px;text-align:left;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer;align-items:flex-start}
+.cand:hover{border-color:var(--ink)}
+.cand .cv{flex:0 0 46px;height:68px;border-radius:2px 4px 4px 2px;overflow:hidden;display:flex;align-items:flex-end;font-family:var(--serif);font-size:9px;line-height:1.1;color:#fff;padding:4px;box-shadow:0 2px 6px var(--shadow)}
+.cand .cv img{width:100%;height:100%;object-fit:cover;margin:-4px}
+.cand b{display:block;font-family:var(--serif);font-weight:600;line-height:1.2}
+.cand small{display:block;color:var(--muted);font-size:13px}
+.tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
+.tag{font-size:12px;padding:1px 7px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+.tag.strong{border-color:var(--ok);color:var(--ok)}
+.tag.have{border-color:var(--accent);color:var(--accent)}
+.mini{display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.mini.open{display:block}
+.mini .grid{display:grid;grid-template-columns:2fr 1.4fr .8fr;gap:8px}
+@media (max-width:600px){.mini .grid{grid-template-columns:1fr}}
+.empty{color:var(--muted);font-size:14px;margin:8px 0 0}
+</style>
+<section id="finder" class="wrap" aria-live="polite">
+  <div class="panel">
+    <div class="finder-head"><p id="finderTitle">Searching</p><button class="x" id="closeFinder" aria-label="Close search">×</button></div>
+    <div id="photoArea"></div>
+    <div id="results" class="results"></div>
+    <p class="empty" id="manualLine"><button class="btn" id="manualOpen">Add it by hand</button></p>
+    <form class="mini" id="manual">
+      <div class="grid">
+        <div><label for="mTitle">Title</label><input id="mTitle" required></div>
+        <div><label for="mAuthor">Author</label><input id="mAuthor"></div>
+        <div><label for="mPages">Pages</label><input id="mPages" type="number" min="1" inputmode="numeric"></div>
+      </div>
+      <div style="margin-top:10px"><button class="btn primary" type="submit">Continue</button></div>
+    </form>
+  </div>
+</section>
+
+<style>
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:24px 0 10px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card);flex-wrap:wrap}
+.seg button{border:0;background:transparent;min-height:40px;padding:0 13px;cursor:pointer;font-size:14px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.sortbox{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--muted)}
+.sortbox select{min-height:40px;padding:0 9px;border-radius:8px;border:1px solid var(--line);background:var(--card);font-size:15px}
+.room{background:var(--wall);border-radius:16px;padding:18px 12px 4px;box-shadow:inset 0 0 40px var(--shadow)}
+.shelf-group{margin-bottom:16px}
+.shelf-group h2{margin:0 0 6px 6px;font-family:var(--serif);font-weight:600;font-size:19px}
+.shelf-group h2 span{font-family:var(--sans);font-size:13px;font-weight:400;color:var(--muted);margin-left:6px}
+.row{display:flex;align-items:flex-end;gap:2px;padding:0 10px;min-height:60px}
+.plank{height:16px;margin:0 0 22px;border-radius:2px;background:linear-gradient(var(--wood),var(--wood-dark));box-shadow:0 8px 12px -6px var(--shadow)}
+.spine{position:relative;flex:0 0 auto;border:0;padding:10px 0 8px;cursor:pointer;border-radius:2px 2px 0 0;background-color:var(--c);color:#fff;
+  background-image:linear-gradient(90deg,rgba(0,0,0,.3),rgba(255,255,255,.13) 18%,rgba(0,0,0,0) 42%,rgba(0,0,0,.24));
+  box-shadow:inset 0 6px 0 -3px rgba(255,255,255,.2),inset 0 -10px 0 -6px rgba(0,0,0,.28);
+  display:flex;flex-direction:column;align-items:center;justify-content:space-between;overflow:hidden;transition:transform .18s ease}
+.spine:hover,.spine:focus-visible{transform:translateY(-10px)}
+.spine .sp-t{writing-mode:vertical-rl;transform:rotate(180deg);font-family:var(--serif);font-size:13px;line-height:1.1;max-height:76%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 1px 1px rgba(0,0,0,.35)}
+.spine .sp-a{writing-mode:vertical-rl;transform:rotate(180deg);font-size:10px;opacity:.85;white-space:nowrap;overflow:hidden;max-height:22%}
+.spine.lean{transform-origin:bottom left;transform:rotate(9deg);margin-left:14px}
+.spine.lean:hover{transform:rotate(9deg) translateY(-10px)}
+.spine.want{filter:saturate(.6);opacity:.8}
+.spine .stars{position:absolute;top:2px;font-size:8px;letter-spacing:-1px}
+.bookend{flex:0 0 14px;height:70px;background:var(--wood-dark);border-radius:2px 8px 0 0}
+.covers{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:18px;padding:0 4px 18px}
+.cover{border:0;padding:0;background:transparent;cursor:pointer;text-align:left}
+.art{position:relative;aspect-ratio:2/3;border-radius:2px 6px 6px 2px;overflow:hidden;box-shadow:0 6px 14px var(--shadow);background:var(--c);display:flex;flex-direction:column;justify-content:space-between;padding:12px 10px;color:#fff;font-family:var(--serif)}
+.art::before{content:"";position:absolute;inset:0 auto 0 0;width:7px;background:linear-gradient(90deg,rgba(0,0,0,.35),rgba(255,255,255,.12))}
+.art .ct{font-size:16px;line-height:1.12;text-wrap:balance}
+.art .ca{font-family:var(--sans);font-size:12px;opacity:.85}
+.art.has{padding:0}
+.art img{width:100%;height:100%;object-fit:cover;display:block}
+.cover small{display:block;margin-top:6px;font-size:13px;color:var(--muted);line-height:1.3}
+.list{width:100%;border-collapse:collapse;font-size:15px;background:var(--card);border-radius:12px;overflow:hidden}
+.list th,.list td{padding:10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.list th{font-size:13px;color:var(--muted);font-weight:500}
+.list tr[data-id]{cursor:pointer}
+.list tr[data-id]:hover td{background:var(--bg)}
+@media (max-width:560px){.list .hide-s{display:none}}
+.year{margin-bottom:20px}
+.year h2{font-family:var(--serif);margin:0 0 0 6px;font-size:28px;line-height:1.1}
+.year p{margin:0 0 8px 6px;color:var(--muted);font-size:14px}
+.notes-line{font-size:13px;color:var(--muted);margin:10px 0 28px}
+.notes-line button{border:0;background:none;color:var(--accent);cursor:pointer;padding:4px 0;text-decoration:underline;font-size:13px}
+</style>
+<section class="wrap" id="library">
+  <div class="toolbar">
+    <div class="seg" role="group" aria-label="View" id="views">
+      <button data-view="shelf" aria-pressed="true">Shelf</button>
+      <button data-view="covers" aria-pressed="false">Covers</button>
+      <button data-view="list" aria-pressed="false">List</button>
+      <button data-view="years" aria-pressed="false">Years</button>
+    </div>
+    <div class="sortbox"><label for="sort">Arrange by</label>
+      <select id="sort">
+        <option value="recent">Most recent</option>
+        <option value="author">Author</option>
+        <option value="title">Title</option>
+        <option value="colour">Colour</option>
+        <option value="pages">Thickness</option>
+        <option value="rating">Your rating</option>
+      </select>
+    </div>
+  </div>
+  <div class="room" id="view">
+    <div class="shelf-group"><h2>Reading now<span>1</span></h2>
+      <div class="row">
+        <button class="spine" style="--c:#2f4b6e;width:25px;height:212px"><span class="sp-t">The Wretched of the Earth</span><span class="sp-a">Fanon</span></button>
+        <div class="bookend"></div>
+      </div><div class="plank"></div>
+    </div>
+    <div class="shelf-group"><h2>Read<span>5</span></h2>
+      <div class="row">
+        <button class="spine" style="--c:#7a2e22;width:22px;height:196px"><span class="sp-t">I Write What I Like</span><span class="sp-a">Biko</span></button>
+        <button class="spine" style="--c:#3d5a3a;width:16px;height:186px"><span class="sp-t">Things Fall Apart</span></button>
+        <button class="spine" style="--c:#5b3c62;width:25px;height:224px"><span class="sp-t">Beloved</span><span class="sp-a">Morrison</span></button>
+        <button class="spine" style="--c:#8a6a2a;width:20px;height:204px"><span class="sp-t">Ways of Dying</span><span class="sp-a">Mda</span></button>
+        <button class="spine lean" style="--c:#2c2c2c;width:15px;height:180px"><span class="sp-t">The Stranger</span></button>
+      </div><div class="plank"></div>
+    </div>
+    <div class="shelf-group"><h2>Want to read<span>2</span></h2>
+      <div class="row">
+        <button class="spine want" style="--c:#6e3b2f;width:15px;height:200px"><span class="sp-t">Decolonising the Mind</span></button>
+        <button class="spine want" style="--c:#47606b;width:15px;height:190px"><span class="sp-t">When Rain Clouds Gather</span></button>
+      </div><div class="plank"></div>
+    </div>
+  </div>
+  <p class="notes-line"><span id="noteText">These eight books are samples. They leave when you add your first book.</span> <button id="copyBtn">Copy a backup</button> · <button id="importBtn">Load a backup</button><input id="importFile" type="file" accept="application/json,.json" hidden></p>
+</section>
+
+<style>
+#scrim{position:fixed;inset:0;background:rgba(0,0,0,.38);opacity:0;pointer-events:none;transition:opacity .2s;z-index:4}
+#scrim.open{opacity:1;pointer-events:auto}
+#drawer{position:fixed;top:0;right:0;height:100%;width:min(440px,100%);background:var(--card);border-left:1px solid var(--line);transform:translateX(102%);transition:transform .25s ease;overflow-y:auto;z-index:5;padding:10px 16px 40px}
+#drawer.open{transform:none}
+.d-top{display:flex;gap:14px;align-items:flex-start}
+.d-top .art{flex:0 0 100px}
+.d-top h2{margin:0;font-family:var(--serif);font-size:23px;line-height:1.15}
+.d-top p{margin:4px 0 0;color:var(--muted);font-size:14px}
+.d-top a{color:var(--accent)}
+.field{margin-top:14px}
+.field>label,.field>span{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+.field input,.field select,.field textarea{width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px}
+.field textarea{min-height:110px;resize:vertical;font-family:var(--serif)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rate{display:flex;gap:2px}
+.rate button{border:0;background:none;font-size:28px;cursor:pointer;color:var(--line);min-width:40px;min-height:44px;line-height:1}
+.rate button.on{color:var(--accent)}
+.d-actions{display:flex;gap:8px;justify-content:space-between;margin-top:20px;flex-wrap:wrap}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;max-width:calc(100% - 32px)}
+.toast.show{opacity:1}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<div id="scrim"></div>
+<aside id="drawer" aria-label="Book details" aria-hidden="true"></aside>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+"use strict";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad=n=>String(n).padStart(2,"0");
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
+const thisYear=String(new Date().getFullYear());
+const newId=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+const LS="reading-shelf.v1";
+const use=n=>(window.claude&&typeof window.claude.use==="function")?Promise.resolve(window.claude.use(n)).catch(()=>null):Promise.resolve(null);
+
+/* ---------- samples: shown only while the shelf is empty, never saved ---------- */
+const SAMPLES=[
+ ["The Wretched of the Earth","Frantz Fanon",1961,320,"reading","#2f4b6e",0,""],
+ ["I Write What I Like","Steve Biko",1978,280,"read","#7a2e22",5,thisYear+"-03-14"],
+ ["Things Fall Apart","Chinua Achebe",1958,209,"read","#3d5a3a",5,thisYear+"-01-20"],
+ ["Beloved","Toni Morrison",1987,324,"read","#5b3c62",4,(+thisYear-1)+"-11-02"],
+ ["Ways of Dying","Zakes Mda",1995,256,"read","#8a6a2a",4,(+thisYear-1)+"-07-18"],
+ ["The Stranger","Albert Camus",1942,123,"read","#2c2c2c",3,(+thisYear-2)+"-09-05"],
+ ["Decolonising the Mind","Ngũgĩ wa Thiong'o",1986,114,"want","#6e3b2f",0,""],
+ ["When Rain Clouds Gather","Bessie Head",1968,188,"want","#47606b",0,""]
+].map(([title,a,year,pages,status,color,rating,finished],i)=>({id:"sample"+i,title,authors:[a],year,pages,status,color,rating,finished,format:"paper",notes:"",sample:true,added:"0"}));
+
+/* ---------- storage: your account when the page can reach it, else this browser ---------- */
+let books=[],store="local",db=null,userId=null;
+function readLocal(){try{const v=JSON.parse(localStorage.getItem(LS)||"[]");return Array.isArray(v)?v:[]}catch(_){return []}}
+function writeLocal(){try{localStorage.setItem(LS,JSON.stringify(books))}catch(_){}}
+const colPath=()=>`data/users/${userId}/books`;
+function plain(b){const o={};for(const k of ["id","title","authors","year","pages","isbn","cover","color","status","format","rating","started","finished","notes","added","links","sources"])if(b[k]!==undefined&&b[k]!==null)o[k]=b[k];return o}
+async function persist(b){
+  writeLocal();
+  if(store==="cloud"){try{await db.doc(`${colPath()}/${b.id}`).set(plain(b))}catch(_){toast("Saved here, but your account did not answer. It will try again next time you save.")}}
+}
+async function unpersist(id){
+  writeLocal();
+  if(store==="cloud"){try{await db.doc(`${colPath()}/${id}`).delete()}catch(_){}}
+}
+books=readLocal();
+
+(async()=>{
+  const [u,d]=await Promise.all([use("user"),use("db")]);
+  if(!u||!d)return;
+  try{
+    userId=await u.id();if(!userId)return;db=d;
+    let timer;const snap=await Promise.race([db.collection(colPath()).get(),new Promise((_,rej)=>{timer=setTimeout(()=>rej(new Error("slow")),10000)})]);clearTimeout(timer);
+    const remote=snap.docs.map(x=>Object.assign({},x.data()));
+    store="cloud";
+    const have=new Set(remote.map(b=>b.id));
+    const onlyLocal=books.filter(b=>!have.has(b.id));
+    books=remote.concat(onlyLocal);
+    for(const b of onlyLocal)await persist(b);
+    writeLocal();render();
+  }catch(_){/* stay on this browser's copy */}
+})();
+
+/* ---------- helpers ---------- */
+let view="shelf",sortBy="recent";
+const shown=()=>books.length?books:SAMPLES;
+function hash(s){let h=2166136261;for(const c of String(s)){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
+function colourOf(b){if(b.color)return b.color;const h=hash(b.title+(b.authors||[]).join());const H=h%360,S=28+(h>>9)%24,L=24+(h>>15)%16;
+  const f=n=>{const k=(n+H/30)%12,a=S/100*Math.min(L/100,1-L/100);return Math.round(255*(L/100-a*Math.max(-1,Math.min(k-3,9-k,1)))).toString(16).padStart(2,"0")};return "#"+f(0)+f(8)+f(4)}
+function hueOf(b){const n=parseInt(colourOf(b).slice(1),16),r=(n>>16&255)/255,g=(n>>8&255)/255,bl=(n&255)/255;
+  const mx=Math.max(r,g,bl),mn=Math.min(r,g,bl),d=mx-mn;if(d<.08)return 400+(1-mx)*100;
+  const h=mx===r?((g-bl)/d+6)%6:mx===g?(bl-r)/d+2:(r-g)/d+4;return h*60}
+function surname(b){const p=String((b.authors||[])[0]||"").trim().split(/\s+/);if(p.length>2&&/^(wa|de|van|von|la|le|da)$/i.test(p[p.length-2]))return p.slice(-2).join(" ");return p[p.length-1]||""}
+const spineW=b=>Math.max(15,Math.min(60,Math.round((+b.pages||240)/13)));
+const spineH=b=>170+hash(b.id)%62;
+const stars=n=>n?"★".repeat(n):"";
+function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("show"),3200)}
+const stamp=b=>b.finished||b.started||b.added||"";
+function sorted(list){
+  const strip=t=>t.replace(/^(the|a|an)\s+/i,"");
+  const by={recent:(a,b)=>stamp(b).localeCompare(stamp(a)),author:(a,b)=>surname(a).localeCompare(surname(b))||a.title.localeCompare(b.title),
+    title:(a,b)=>strip(a.title).localeCompare(strip(b.title)),colour:(a,b)=>hueOf(a)-hueOf(b),pages:(a,b)=>(+b.pages||0)-(+a.pages||0),rating:(a,b)=>(b.rating||0)-(a.rating||0)}[sortBy];
+  return list.slice().sort(by);
+}
+
+/* ---------- rendering ---------- */
+function renderStats(){
+  const list=shown(),read=list.filter(b=>b.status==="read");
+  const yr=read.filter(b=>(b.finished||"").startsWith(thisYear));const pages=yr.reduce((s,b)=>s+(+b.pages||0),0);
+  const now=list.filter(b=>b.status==="reading").length;
+  $("#stats").textContent=`${list.length} book${list.length===1?"":"s"} on the shelf · ${yr.length} read in ${thisYear}${pages?`, ${pages.toLocaleString()} pages`:""} · ${now} in hand`;
+  $("#noteText").textContent=!books.length?"These eight books are samples. They leave when you add your first book.":store==="cloud"?"Your shelf is kept in your account, so it follows you to other devices.":"Your shelf is kept in this browser only. Copy a backup now and then.";
+}
+function spineHTML(b,lean){
+  const w=spineW(b),h=spineH(b);
+  return `<button class="spine${lean?" lean":""}${b.status==="want"?" want":""}" data-id="${esc(b.id)}" style="--c:${esc(colourOf(b))};width:${w}px;height:${h}px" aria-label="${esc(b.title)} by ${esc((b.authors||[]).join(", "))}">${b.rating&&w>=18?`<span class="stars">${stars(b.rating)}</span>`:""}<span class="sp-t">${esc(b.title)}</span>${w>=19?`<span class="sp-a">${esc(surname(b))}</span>`:""}</button>`;
+}
+function rows(list,width){const out=[[]];let used=0;for(const b of list){const w=spineW(b)+2;if(used+w>width-40&&out[out.length-1].length){out.push([]);used=0}out[out.length-1].push(b);used+=w}return out}
+function renderShelf(el){
+  const width=el.clientWidth-24;let html="";
+  for(const [k,label] of [["reading","Reading now"],["read","Read"],["want","Want to read"]]){
+    const list=sorted(shown().filter(b=>b.status===k));
+    if(!list.length&&k!=="read")continue;
+    html+=`<div class="shelf-group"><h2>${label}<span>${list.length}</span></h2>`;
+    if(!list.length){html+=`<div class="row"><div class="bookend"></div></div><div class="plank"></div></div>`;continue}
+    const rs=rows(list,width);
+    rs.forEach((r,i)=>{const last=i===rs.length-1,used=r.reduce((s,b)=>s+spineW(b)+2,0),lean=last&&r.length>2&&width-used>90;
+      html+=`<div class="row">${r.map((b,j)=>spineHTML(b,lean&&j===r.length-1)).join("")}${last?'<div class="bookend"></div>':""}</div><div class="plank"></div>`});
+    html+=`</div>`;
+  }
+  el.innerHTML=html;
+}
+const art=b=>/^data:image\//.test(b.cover||"")?`<div class="art has" style="--c:${esc(colourOf(b))}"><img src="${esc(b.cover)}" alt=""></div>`
+  :`<div class="art" style="--c:${esc(colourOf(b))}"><span class="ct">${esc(b.title)}</span><span class="ca">${esc((b.authors||[])[0]||"")}</span></div>`;
+function renderCovers(el){
+  el.innerHTML=`<div class="covers">${sorted(shown()).map(b=>`<button class="cover" data-id="${esc(b.id)}">${art(b)}<small>${b.rating?stars(b.rating):b.status==="reading"?"Reading now":b.status==="want"?"Want to read":"Read"}${b.finished?" · "+esc(b.finished.slice(0,4)):""}</small></button>`).join("")}</div>`;
+}
+function renderList(el){
+  const st={read:"Read",reading:"Reading",want:"Want to read"};
+  el.innerHTML=`<table class="list"><thead><tr><th>Title</th><th class="hide-s">Author</th><th>Where</th><th class="hide-s">Finished</th><th>Rating</th></tr></thead><tbody>${
+    sorted(shown()).map(b=>`<tr data-id="${esc(b.id)}" tabindex="0"><td><b style="font-family:var(--serif);font-weight:600">${esc(b.title)}</b></td><td class="hide-s">${esc((b.authors||[]).join(", "))}</td><td>${st[b.status]}</td><td class="hide-s">${esc(b.finished||"")}</td><td>${stars(b.rating)}</td></tr>`).join("")}</tbody></table><div style="height:14px"></div>`;
+}
+function renderYears(el){
+  const by={};for(const b of shown().filter(b=>b.status==="read")){const y=(b.finished||"").slice(0,4)||"No date";(by[y]=by[y]||[]).push(b)}
+  const keys=Object.keys(by).sort((a,b)=>b.localeCompare(a));
+  if(!keys.length){el.innerHTML=`<p class="empty" style="padding:0 6px 16px">Books you mark as read, with the day you finished, gather here by year.</p>`;return}
+  el.innerHTML=keys.map(y=>{const l=by[y].sort((a,b)=>(a.finished||"").localeCompare(b.finished||""));const p=l.reduce((s,b)=>s+(+b.pages||0),0);const r=l.filter(b=>b.rating);const avg=r.length?(r.reduce((s,b)=>s+b.rating,0)/r.length).toFixed(1):null;
+    return `<div class="year"><h2>${esc(y)}</h2><p>${l.length} book${l.length===1?"":"s"}${p?`, ${p.toLocaleString()} pages`:""}${avg?`, ${avg} stars on average`:""}</p><div class="row">${l.map(b=>spineHTML(b,false)).join("")}</div><div class="plank"></div></div>`}).join("");
+}
+function render(){
+  renderStats();
+  ({shelf:renderShelf,covers:renderCovers,list:renderList,years:renderYears})[view]($("#view"));
+  document.querySelectorAll("#views button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===view)));
+}
+
+/* ---------- details drawer ---------- */
+let editing=null,isNew=false;
+function links(b){return (b.links||[]).filter(l=>/^https:\/\//.test(l.url)).map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join(" · ")}
+function openDrawer(book,fresh){
+  editing=JSON.parse(JSON.stringify(book));isNew=!!fresh||!!book.sample;
+  if(book.sample){editing.id=newId();delete editing.sample}
+  const d=$("#drawer");
+  d.innerHTML=`<div style="display:flex;justify-content:flex-end"><button class="x" data-close aria-label="Close">×</button></div>
+  <div class="d-top">${art(editing)}<div><h2>${esc(editing.title)}</h2><p>${esc((editing.authors||[]).join(", ")||"Author unknown")}${editing.year?", "+esc(editing.year):""}</p>${editing.isbn?`<p>ISBN ${esc(editing.isbn)}</p>`:""}${links(editing)?`<p>${links(editing)}</p>`:""}${book.sample?`<p>This is a sample. Saving it puts it on your own shelf.</p>`:""}</div></div>
+  <div class="field"><span>Where it sits</span><div class="seg" role="group" aria-label="Status" id="stSeg">${[["read","Read"],["reading","Reading"],["want","Want to read"]].map(([k,l])=>`<button type="button" data-st="${k}" aria-pressed="${editing.status===k}">${l}</button>`).join("")}</div></div>
+  <div class="field"><span>Your rating</span><div class="rate" id="rate">${[1,2,3,4,5].map(n=>`<button type="button" data-r="${n}" class="${n<=(editing.rating||0)?"on":""}" aria-label="${n} star${n>1?"s":""}">★</button>`).join("")}</div></div>
+  <div class="two"><div class="field"><label for="fStart">Started</label><input id="fStart" type="date" value="${esc(editing.started||"")}"></div><div class="field"><label for="fEnd">Finished</label><input id="fEnd" type="date" value="${esc(editing.finished||"")}"></div></div>
+  <div class="two"><div class="field"><label for="fFormat">Format</label><select id="fFormat">${[["paper","Paper"],["ebook","E-book"],["audio","Audiobook"],["borrowed","Borrowed copy"],["pdf","PDF"]].map(([k,l])=>`<option value="${k}"${editing.format===k?" selected":""}>${l}</option>`).join("")}</select></div>
+  <div class="field"><label for="fPages">Pages</label><input id="fPages" type="number" min="1" inputmode="numeric" value="${esc(editing.pages||"")}"></div></div>
+  <div class="field"><label for="fColour">Spine colour</label><input id="fColour" type="color" value="${esc(colourOf(editing))}" style="height:44px;padding:4px"></div>
+  <div class="field"><label for="fNotes">What stayed with you</label><textarea id="fNotes" placeholder="A line, a quarrel with the author, where you were when you read it">${esc(editing.notes||"")}</textarea></div>
+  <div class="d-actions">${isNew?"<span></span>":`<button class="btn danger" type="button" data-remove>Take off the shelf</button>`}<button class="btn primary" type="button" data-save>${isNew?"Put it on the shelf":"Save"}</button></div>`;
+  d.classList.add("open");d.setAttribute("aria-hidden","false");$("#scrim").classList.add("open");
+  d.querySelector("[data-save]").focus({preventScroll:true});
+}
+function closeDrawer(){$("#drawer").classList.remove("open");$("#drawer").setAttribute("aria-hidden","true");$("#scrim").classList.remove("open");editing=null}
+$("#scrim").addEventListener("click",closeDrawer);
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(editing)closeDrawer();else closeFinder()}});
+$("#drawer").addEventListener("click",async e=>{
+  const t=e.target.closest("button");if(!t||!editing)return;
+  if(t.matches("[data-close]"))return closeDrawer();
+  if(t.dataset.st){editing.status=t.dataset.st;document.querySelectorAll("#stSeg button").forEach(b=>b.setAttribute("aria-pressed",String(b===t)));
+    if(t.dataset.st==="read"&&!$("#fEnd").value)$("#fEnd").value=today();
+    if(t.dataset.st==="reading"&&!$("#fStart").value)$("#fStart").value=today();
+    if(t.dataset.st==="want")$("#fEnd").value="";return}
+  if(t.dataset.r){const n=+t.dataset.r;editing.rating=editing.rating===n?0:n;document.querySelectorAll("#rate button").forEach(b=>b.classList.toggle("on",+b.dataset.r<=editing.rating));return}
+  if(t.matches("[data-remove]")){const id=editing.id;books=books.filter(b=>b.id!==id);closeDrawer();render();await unpersist(id);toast("Taken off the shelf");return}
+  if(t.matches("[data-save]")){
+    Object.assign(editing,{started:$("#fStart").value,finished:editing.status==="read"?$("#fEnd").value:"",format:$("#fFormat").value,pages:+$("#fPages").value||null,notes:$("#fNotes").value,color:$("#fColour").value});
+    if(!editing.added)editing.added=today();
+    const b=editing,i=books.findIndex(x=>x.id===b.id);if(i>=0)books[i]=b;else books.push(b);
+    const msg=isNew?`“${b.title}” is on your shelf`:"Saved";closeDrawer();closeFinder();render();toast(msg);await persist(b);
+  }
+});
+
+/* ---------- library events ---------- */
+$("#view").addEventListener("click",e=>{const t=e.target.closest("[data-id]");if(!t)return;const b=shown().find(x=>x.id===t.dataset.id);if(b)openDrawer(b)});
+$("#view").addEventListener("keydown",e=>{if(e.key==="Enter"){const t=e.target.closest("tr[data-id]");if(t)t.click()}});
+document.querySelectorAll("#views button").forEach(b=>b.addEventListener("click",()=>{view=b.dataset.view;render()}));
+$("#sort").addEventListener("change",e=>{sortBy=e.target.value;render()});
+$("#copyBtn").addEventListener("click",async()=>{const txt=JSON.stringify({app:"reading-shelf",v:1,books:books.map(plain)});
+  try{await navigator.clipboard.writeText(txt);toast(`Backup of ${books.length} book${books.length===1?"":"s"} copied. Paste it into a note or a .json file.`)}catch(_){toast("Copying was refused here. Select the backup from the box that opened.");openBackupBox(txt)}});
+function openBackupBox(txt){$("#drawer").innerHTML=`<div style="display:flex;justify-content:flex-end"><button class="x" data-close aria-label="Close">×</button></div><div class="field"><label for="bk">Your backup. Select all, copy and keep it as a .json file.</label><textarea id="bk" readonly style="min-height:60vh;font-family:monospace;font-size:13px">${esc(txt)}</textarea></div>`;editing={};$("#drawer").classList.add("open");$("#scrim").classList.add("open")}
+$("#importBtn").addEventListener("click",()=>$("#importFile").click());
+$("#importFile").addEventListener("change",async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+  try{const d=JSON.parse(await f.text());const list=Array.isArray(d)?d:d.books;if(!Array.isArray(list))throw 0;
+    const keys=new Set(books.map(keyOf));let n=0;
+    for(const raw of list){if(!raw||!raw.title||keys.has(keyOf(raw)))continue;const b=Object.assign({status:"read",authors:[],format:"paper",rating:0,notes:"",added:today()},raw,{id:raw.id||newId()});b.authors=[].concat(b.authors||[]).map(String);books.push(b);keys.add(keyOf(b));n++;await persist(b)}
+    render();toast(`${n} book${n===1?"":"s"} added from the backup`)}catch(_){toast("That file is not a shelf backup")}});
+let rt;addEventListener("resize",()=>{clearTimeout(rt);rt=setTimeout(()=>{if(view==="shelf")render()},150)});
+
+/* ---------- matching logic ---------- */
+const STOP=new Set("the a an of and or to in on for by with from at as is novel book edition volume vol paperback hardcover bestseller bestselling author international classics selected writings".split(" "));
+const fold=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
+const toks=s=>fold(s).replace(/[^a-z0-9\s]/g," ").split(/\s+/).filter(w=>w.length>1&&!STOP.has(w));
+const norm=s=>toks(s).join(" ");
+const lastName=a=>toks(a).slice(-1)[0]||"";
+const keyOf=b=>b.isbn?"i"+b.isbn:"t"+norm(b.title).split(" ").slice(0,5).join(" ")+"|"+lastName((b.authors||[])[0]);
+function isbn13ok(d){let s=0;for(let i=0;i<13;i++)s+=(+d[i])*(i%2?3:1);return s%10===0}
+function isbn10ok(d){let s=0;for(let i=0;i<10;i++)s+=(/x/i.test(d[i])?10:+d[i])*(10-i);return s%11===0}
+function to13(d){const b="978"+d.slice(0,9);let s=0;for(let i=0;i<12;i++)s+=(+b[i])*(i%2?3:1);return b+((10-s%10)%10)}
+function asISBN(q){const d=String(q||"").replace(/[\s-]/g,"");if(/^\d{13}$/.test(d))return /^97[89]/.test(d)&&isbn13ok(d)?d:null;if(/^\d{9}[\dXx]$/.test(d))return isbn10ok(d)?to13(d):null;return null}
+const JUNK=/\b(study guide|summary of|summary and analysis|analysis of|workbook|sparknotes|cliffsnotes|quicklet|book companion)\b/i;
+function score(c,want,isbn){
+  if(isbn&&c.isbns&&c.isbns.includes(isbn))return 2;
+  const tt=new Set(toks(c.title)),at=new Set(toks((c.authors||[]).join(" ")));
+  let base=0;
+  if(want.length){let hT=0,hA=0;for(const w of want){if(tt.has(w))hT++;else if(at.has(w))hA++;else if([...tt].some(t=>t.length>4&&(t.startsWith(w)||w.startsWith(t))))hT+=.6}
+    const coverage=(hT+hA)/want.length,titleFull=tt.size?[...tt].filter(t=>want.includes(t)).length/tt.size:0;
+    base=coverage*.55+titleFull*.25+(hA?.08:0)}
+  const pop=Math.min(.06,Math.log10((c.ratings||0)+(c.editions||0)+1)/70);
+  return base+(c.sources.length>1?.08:0)+pop-(JUNK.test(c.title)&&!want.some(w=>/summary|guide|analysis/.test(w))?.4:0);
+}
+function merge(lists){
+  const out=[];
+  for(const list of lists)for(const c of list){
+    if(!c.title)continue;
+    const k=keyOf({title:c.title,authors:c.authors});
+    const o=out.find(x=>x.k===k||(c.isbns&&x.isbns&&c.isbns.some(i=>x.isbns.includes(i))));
+    if(!o){out.push(Object.assign({k},c));continue}
+    o.sources=[...new Set(o.sources.concat(c.sources))];o.links=(o.links||[]).concat(c.links||[]);
+    o.pages=o.pages||c.pages;o.isbns=[...new Set((o.isbns||[]).concat(c.isbns||[]))];
+    o.year=o.year&&c.year?Math.min(+o.year,+c.year):(o.year||c.year);
+    o.ratings=(o.ratings||0)+(c.ratings||0);o.editions=Math.max(o.editions||0,c.editions||0);o.avg=o.avg||c.avg;
+    if((c.authors||[]).length&&!(o.authors||[]).length)o.authors=c.authors;
+  }
+  return out;
+}
+
+/* ---------- catalogues, through the reader's own Firecrawl connector ---------- */
+let mcp=null,ai=null,aiEyes=false;
+function deepFind(x,pred,depth){depth=depth||0;if(depth>9||x==null)return undefined;
+  if(typeof x==="string"){const t=x.trim();if(t[0]==="{"||t[0]==="["){try{return deepFind(JSON.parse(t),pred,depth+1)}catch(_){}}return undefined}
+  if(typeof x!=="object")return undefined;if(pred(x))return x;
+  for(const k of Object.keys(x)){const f=deepFind(x[k],pred,depth+1);if(f!==undefined)return f}return undefined}
+async function tool(name,input){
+  if(!mcp)throw new Error("no-connector");
+  const r=await mcp.callTool("Firecrawl",name,input);
+  return r&&typeof r==="object"&&"payload" in r?r.payload:r;
+}
+async function openLibrary(q,isbn){
+  const f="key,title,author_name,first_publish_year,number_of_pages_median,isbn,edition_count";
+  const url=`https://openlibrary.org/search.json?${isbn?"isbn="+isbn:"q="+encodeURIComponent(q)}&limit=10&fields=${f}`;
+  const p=await tool("firecrawl_scrape",{url,formats:["rawHtml"],objective:"Look up a book in Open Library for a personal reading shelf"});
+  const d=deepFind(p,o=>Array.isArray(o.docs));if(!d)throw new Error("ol-shape");
+  return d.docs.map(x=>({title:String(x.title||""),authors:(x.author_name||[]).map(String),year:x.first_publish_year||null,pages:x.number_of_pages_median||null,
+    isbns:(x.isbn||[]).filter(i=>/^97[89]\d{10}$/.test(i)),editions:x.edition_count||0,sources:["Open Library"],
+    links:x.key&&/^\/works\/OL\w+$/.test(x.key)?[{label:"Open Library",url:"https://openlibrary.org"+x.key}]:[]}));
+}
+async function goodreads(q){
+  const p=await tool("alexandria_library_read",{calls:[{provider:"goodreads-com",capability:"books/search_books",options:{query:q}}],objective:"Look up a book on Goodreads for a personal reading shelf"});
+  const d=deepFind(p,o=>Array.isArray(o.results)&&("total_results" in o||"query" in o));if(!d)throw new Error("gr-shape");
+  return d.results.slice(0,10).map(x=>({title:String(x.title||"").replace(/\s*\([^)]*#\d[^)]*\)\s*$/,""),authors:(x.authors||[]).map(a=>String(a&&a.name||a)).filter(a=>!/^unknown author$/i.test(a)),
+    year:x.published_year||null,ratings:x.ratings_count||0,avg:x.average_rating||0,editions:x.editions_count||0,sources:["Goodreads"],
+    links:/^https:\/\/www\.goodreads\.com\//.test(x.url||"")?[{label:"Goodreads",url:x.url}]:[]}));
+}
+async function catalogues(queries,want,isbn){
+  const jobs=[];
+  for(const q of (isbn?[isbn]:queries)){jobs.push(openLibrary(q,isbn),goodreads(q))}
+  const res=await Promise.allSettled(jobs);
+  const ok=res.filter(r=>r.status==="fulfilled").map(r=>r.value);
+  if(!ok.length)throw new Error("catalogues-down");
+  return merge(ok).map(c=>(c.score=score(c,want,isbn),c)).sort((a,b)=>b.score-a.score).filter(c=>c.score>.2).slice(0,9);
+}
+function parseJSON(text){const m=String(text||"").match(/\{[\s\S]*\}/);if(!m)return null;try{return JSON.parse(m[0])}catch(_){return null}}
+async function askClaude(prompt,opts){const r=await ai(prompt,Object.assign({modelTier:"quick"},opts||{}));return parseJSON(r&&r.text)}
+/* when the catalogues miss, Claude reads the query like a librarian and suggests better ones */
+async function rethink(q){
+  if(!ai)return null;
+  try{return await askClaude(`Someone typed this into a book search: "${q.slice(0,200)}". It may have typos, half-remembered titles, a description of the plot, or an author's name spelled wrongly. Work out which published book they most likely mean. Reply with JSON only: {"queries":["best search string, usually title and author surname","a second different attempt"],"title":"","author":"","confidence":0.0}`)}catch(_){return null}
+}
+
+(async()=>{mcp=await use("mcp");updateAvail()})();
+(async()=>{ai=await use("sample");if(ai){try{const l=await ai.limits();aiEyes=!!(l&&l.images)}catch(_){aiEyes=false}}updateAvail()})();
+function updateAvail(){
+  const parts=[];
+  parts.push(mcp?"Searches ask Open Library and Goodreads through your Firecrawl connector, which uses a few Firecrawl credits per search.":"Searching the catalogues needs your Firecrawl connector. Until it is allowed, add books by hand.");
+  parts.push(ai&&aiEyes?"Cover photos are read by Claude.":"Cover photos are checked for a barcode.");
+  $("#avail").textContent=parts.join(" ");
+}
+
+/* ---------- finder ---------- */
+let busy=0,lastCands=[],seed={};
+function openFinder(t){$("#finder").classList.add("open");$("#finderTitle").textContent=t;$("#manual").classList.remove("open")}
+function closeFinder(){busy++;$("#finder").classList.remove("open");$("#results").innerHTML="";$("#photoArea").innerHTML="";seed={}}
+$("#closeFinder").addEventListener("click",closeFinder);
+function onShelf(c){return books.find(b=>keyOf(b)===keyOf(c)||(b.isbn&&c.isbns&&c.isbns.includes(b.isbn)))}
+function showResults(list,label){
+  lastCands=list;$("#finderTitle").textContent=label;
+  $("#results").innerHTML=list.map((c,i)=>{const mine=onShelf(c);
+    return `<button class="cand" data-i="${i}"><div class="cv" style="background:${esc(seed.color&&i===0?seed.color:colourOf(c))}">${i===0&&seed.cover?`<img src="${esc(seed.cover)}" alt="">`:esc(c.title)}</div>
+    <div><b>${esc(c.title)}</b><small>${esc((c.authors||[]).slice(0,2).join(", ")||"Author unknown")}${c.year?", "+esc(c.year):""}${c.pages?", "+esc(c.pages)+" pages":""}</small>
+    <div class="tags">${i===0&&c.score>.75?'<span class="tag strong">Best match</span>':""}${c.sources.length>1?'<span class="tag strong">'+esc(c.sources.join(" and "))+'</span>':'<span class="tag">'+esc(c.sources[0])+'</span>'}${c.avg?'<span class="tag">'+esc(c.avg.toFixed(2))+" on Goodreads</span>":""}${mine?'<span class="tag have">On your shelf</span>':""}</div></div></button>`}).join("");
+}
+function toBook(c){return {id:newId(),title:c.title,authors:c.authors||[],year:c.year||null,pages:c.pages||null,isbn:(c.isbns||[])[0]||null,cover:seed.cover||null,color:seed.color||null,links:c.links||[],sources:c.sources,status:"read",finished:today(),format:"paper",rating:0,notes:"",added:today()}}
+$("#results").addEventListener("click",e=>{const t=e.target.closest(".cand");if(!t)return;const c=lastCands[+t.dataset.i];
+  const mine=onShelf(c);if(mine){openDrawer(mine);toast("Already on your shelf");return}
+  const b=toBook(c);if(+t.dataset.i!==0){b.cover=null;b.color=null}openDrawer(b,true)});
+$("#manualOpen").addEventListener("click",()=>{$("#manual").classList.add("open");$("#mTitle").value=seed.title||$("#q").value||"";$("#mAuthor").value=seed.author||"";$("#mTitle").focus()});
+$("#manual").addEventListener("submit",e=>{e.preventDefault();const title=$("#mTitle").value.trim();if(!title)return;const a=$("#mAuthor").value.trim();
+  openDrawer({id:newId(),title,authors:a?[a]:[],pages:+$("#mPages").value||null,cover:seed.cover||null,color:seed.color||null,status:"read",finished:today(),format:"paper",rating:0,notes:"",added:today()},true)});
+
+async function runText(q,keepPhoto){
+  q=q.trim();if(q.length<2)return;const my=++busy;
+  if(!keepPhoto){$("#photoArea").innerHTML="";seed={title:q}}
+  const isbn=asISBN(q);
+  openFinder(`Asking Open Library and Goodreads about “${q}”`);$("#results").innerHTML="";
+  if(!mcp){showResults([],"The catalogues are not connected yet, so add this one by hand.");return}
+  try{
+    let list=await catalogues([q],toks(q),isbn);if(my!==busy)return;
+    if(!isbn&&(!list.length||list[0].score<.55)&&ai){
+      $("#finderTitle").textContent="Nothing obvious. Asking Claude what you might mean";
+      const g=await rethink(q);if(my!==busy)return;
+      if(g&&Array.isArray(g.queries)&&g.queries.length){
+        const want=toks([g.title,g.author].join(" "));
+        const more=await catalogues(g.queries.slice(0,2).map(String),want.length?want:toks(q),null).catch(()=>[]);if(my!==busy)return;
+        list=merge([list,more]).map(c=>(c.score=Math.max(score(c,toks(q),null),score(c,want,null)),c)).sort((a,b)=>b.score-a.score).slice(0,9);
+        if(g.title)seed.title=g.title;if(g.author)seed.author=g.author;
+      }
+    }
+    showResults(list,list.length?`${list.length} match${list.length===1?"":"es"} for “${isbn||q}”`:`No catalogue knows “${q}”`);
+  }catch(_){if(my===busy)showResults([],"The catalogues did not answer. Try again in a moment, or add the book by hand.")}
+}
+$("#addForm").addEventListener("submit",e=>{e.preventDefault();runText($("#q").value)});
+
+/* ---------- photo: barcode first, then Claude reads the cover ---------- */
+function setSteps(st){const el=$("#steps");if(!el)return;
+  el.innerHTML=[["load","Looking at the photo"],["code","Looking for an ISBN barcode"],["read","Reading the cover"],["ask","Checking Open Library and Goodreads"]]
+    .map(([k,l])=>`<li class="${st[k]||""}">${l}${st[k+"N"]?`: ${esc(st[k+"N"])}`:""}</li>`).join("")}
+function loadImage(file){return new Promise((res,rej)=>{const img=new Image();img.onload=()=>res(img);img.onerror=rej;img.src=URL.createObjectURL(file)})}
+function scaled(img,max){const s=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));const c=document.createElement("canvas");c.width=Math.round(img.naturalWidth*s);c.height=Math.round(img.naturalHeight*s);c.getContext("2d").drawImage(img,0,0,c.width,c.height);return c}
+const toBlob=c=>new Promise(r=>c.toBlob(r,"image/jpeg",.85));
+async function runPhoto(file){
+  const my=++busy;seed={};openFinder("Working out which book this is");$("#results").innerHTML="";
+  const st={load:"now"};
+  $("#photoArea").innerHTML=`<div class="photo-row"><img id="shot" alt="Your photo"><div class="read-as"><ul class="steps" id="steps"></ul>
+    <label for="readAs">What was read from the cover. Correct it if it is wrong.</label><div class="line"><input id="readAs" placeholder="Title and author"><button class="btn" id="reSearch" type="button">Search again</button></div></div></div>`;
+  setSteps(st);
+  $("#reSearch").addEventListener("click",()=>{const v=$("#readAs").value.trim();if(v)runText(v,true)});
+  $("#readAs").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("#reSearch").click()}});
+  let img;try{img=await loadImage(file)}catch(_){$("#finderTitle").textContent="That photo could not be opened";return}
+  seed.cover=scaled(img,260).toDataURL("image/jpeg",.72);$("#shot").src=seed.cover;st.load="done";st.code="now";setSteps(st);
+  let isbn=null;
+  if("BarcodeDetector" in window){try{const det=new BarcodeDetector({formats:["ean_13"]});const codes=await det.detect(img);isbn=codes.map(c=>asISBN(c.rawValue)).find(Boolean)||null}catch(_){}}
+  st.code="done";st.codeN=isbn?"found "+isbn:("BarcodeDetector" in window?"none in this photo":"this browser cannot scan barcodes");
+  let g=null;
+  if(!isbn){
+    st.read="now";setSteps(st);
+    if(ai&&aiEyes){
+      try{const blob=await toBlob(scaled(img,1280));
+        g=await askClaude(`This is a photo of a book: its front cover, spine or back. Identify the book. Read the printed text closely, use the design, publisher marks and blurbs as evidence, and use what you know of real published books. If an ISBN is printed, copy its digits exactly. Reply with JSON only, no prose:
+{"title":"","subtitle":"","authors":[""],"isbn":null,"visible_text":"the main words you can read","confidence":0.0,"cover_colour":"#rrggbb, the dominant colour of the cover or spine","alternatives":[{"title":"","author":""}]}`,{images:[blob],modelTier:"default"});
+      }catch(err){st.readN=err&&err.code==="not_granted"?"Claude was not allowed to look":"Claude could not read it"}
+    }else st.readN="no reader available here";
+    st.read="done";
+    if(g){isbn=asISBN(g.isbn)||null;st.readN=`${g.title||"unclear"}${(g.authors||[])[0]?" by "+g.authors[0]:""}${g.confidence?`, ${Math.round(g.confidence*100)}% sure`:""}`;
+      if(/^#[0-9a-f]{6}$/i.test(g.cover_colour||""))seed.color=g.cover_colour;seed.title=g.title||"";seed.author=(g.authors||[])[0]||""}
+  }else{st.read="done";st.readN="not needed"}
+  if(my!==busy)return;
+  $("#readAs").value=isbn||[seed.title,seed.author].filter(Boolean).join(" ");
+  if(!isbn&&!seed.title){setSteps(st);showResults([],"I could not tell which book this is. Type the title above, or photograph the back so the barcode shows.");return}
+  st.ask="now";setSteps(st);
+  const claudeCand=g&&g.title?{title:String(g.title),authors:(g.authors||[]).map(String).filter(Boolean),isbns:isbn?[isbn]:[],sources:["Claude's reading"],links:[],score:.3}:null;
+  if(!mcp){st.ask="done";st.askN="not connected";setSteps(st);showResults(claudeCand?[claudeCand]:[],claudeCand?"Claude's reading of your photo, not checked against a catalogue":"The catalogues are not connected, so add it by hand.");return}
+  try{
+    const queries=[...new Set([[seed.title,seed.author].filter(Boolean).join(" "),...((g&&g.alternatives)||[]).slice(0,1).map(a=>[a.title,a.author].filter(Boolean).join(" "))].filter(Boolean))];
+    const want=toks([seed.title,seed.author,g&&g.subtitle].filter(Boolean).join(" "));
+    let list=await catalogues(queries.length?queries:[isbn],want,isbn);if(my!==busy)return;
+    if(!list.length&&claudeCand)list=[claudeCand];
+    st.ask="done";st.askN=list.length&&list[0].sources[0]!=="Claude's reading"?"found":"no record";setSteps(st);
+    showResults(list,list.length?"This looks like your book":"Neither catalogue has it. Add it by hand with your photo as the cover.");
+  }catch(_){if(my!==busy)return;st.ask="done";st.askN="no answer";setSteps(st);showResults(claudeCand?[claudeCand]:[],"The catalogues did not answer, so here is Claude's reading of the photo.")}
+}
+$("#photo").addEventListener("change",e=>{const f=e.target.files[0];e.target.value="";if(f)runPhoto(f)});
+
+render();
+}
+</script>
+</body>
+</html>
