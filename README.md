@@ -20,10 +20,19 @@ It is one HTML file with no build step, written to run as a Claude artifact. On 
 - `mcp` with the Firecrawl connector to reach Open Library (`firecrawl_scrape` on its search API) and Goodreads (`alexandria_library_read`, provider `goodreads-com`)
 - `sample` with images, so Claude can read cover photos and repair weak queries
 
-Opened as a plain web page, it still works as a shelf saved in `localStorage`, and you add books by hand.
+## Real covers: open it from GitHub Pages
+
+Opened outside Claude, for example from GitHub Pages, the page talks to the catalogues itself:
+
+- Search goes straight to Open Library and Google Books, with no Firecrawl credits.
+- Real cover images from Open Library and Google Books show in the search results, the covers view and each book's details.
+- The shelf is saved in that browser's `localStorage`. Use "Copy a backup" and "Load a backup" to move it between devices.
+- Cover photos are checked for an ISBN barcode only, because Claude is not there to read them.
+
+To turn it on: make the repository public, then go to Settings > Pages, choose "Deploy from a branch", pick `main` and `/ (root)`, and save. The page appears at `https://ofentse862.github.io/reading-shelf/`.
 
 ## Notes
 
 - Google Books was left out because its API refused requests made through the Firecrawl proxy.
-- Catalogue cover images are not shown, because artifact pages cannot load remote images. Covers are drawn from the title unless you photograph your own copy.
+- Inside Claude, catalogue cover images cannot show, because artifact pages may only display images stored with the page. Covers there are drawn from the title unless you photograph your own copy. The cover address is still saved with each book, so it shows when the same shelf is loaded outside Claude.
 - Each search uses about 6 Firecrawl credits.

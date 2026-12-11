@@ -67,7 +67,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .cand{display:flex;gap:10px;text-align:left;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer;align-items:flex-start}
 .cand:hover{border-color:var(--ink)}
 .cand .cv{flex:0 0 46px;height:68px;border-radius:2px 4px 4px 2px;overflow:hidden;display:flex;align-items:flex-end;font-family:var(--serif);font-size:9px;line-height:1.1;color:#fff;padding:4px;box-shadow:0 2px 6px var(--shadow)}
-.cand .cv img{width:100%;height:100%;object-fit:cover;margin:-4px}
+.cand .cv{position:relative}.cand .cv img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .cand b{display:block;font-family:var(--serif);font-weight:600;line-height:1.2}
 .cand small{display:block;color:var(--muted);font-size:13px}
 .tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
@@ -129,7 +129,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .art .ct{font-size:16px;line-height:1.12;text-wrap:balance}
 .art .ca{font-family:var(--sans);font-size:12px;opacity:.85}
 .art.has{padding:0}
-.art img{width:100%;height:100%;object-fit:cover;display:block}
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .cover small{display:block;margin-top:6px;font-size:13px;color:var(--muted);line-height:1.3}
 .list{width:100%;border-collapse:collapse;font-size:15px;background:var(--card);border-radius:12px;overflow:hidden}
 .list th,.list td{padding:10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
@@ -244,7 +244,7 @@ let books=[],store="local",db=null,userId=null;
 function readLocal(){try{const v=JSON.parse(localStorage.getItem(LS)||"[]");return Array.isArray(v)?v:[]}catch(_){return []}}
 function writeLocal(){try{localStorage.setItem(LS,JSON.stringify(books))}catch(_){}}
 const colPath=()=>`data/users/${userId}/books`;
-function plain(b){const o={};for(const k of ["id","title","authors","year","pages","isbn","cover","color","status","format","rating","started","finished","notes","added","links","sources"])if(b[k]!==undefined&&b[k]!==null)o[k]=b[k];return o}
+function plain(b){const o={};for(const k of ["id","title","authors","year","pages","isbn","cover","color","status","format","rating","started","finished","notes","added","links","sources","coverUrl"])if(b[k]!==undefined&&b[k]!==null)o[k]=b[k];return o}
 async function persist(b){
   writeLocal();
   if(store==="cloud"){try{await db.doc(`${colPath()}/${b.id}`).set(plain(b))}catch(_){toast("Saved here, but your account did not answer. It will try again next time you save.")}}
@@ -320,8 +320,10 @@ function renderShelf(el){
   }
   el.innerHTML=html;
 }
-const art=b=>/^data:image\//.test(b.cover||"")?`<div class="art has" style="--c:${esc(colourOf(b))}"><img src="${esc(b.cover)}" alt=""></div>`
-  :`<div class="art" style="--c:${esc(colourOf(b))}"><span class="ct">${esc(b.title)}</span><span class="ca">${esc((b.authors||[])[0]||"")}</span></div>`;
+const remote=u=>/^https:\/\/[^\s"'<>]+$/.test(u||"")?u:"";
+const imgTag=src=>`<img src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">`;
+const coverSrc=b=>/^data:image\//.test(b.cover||"")?b.cover:remote(b.coverUrl);
+const art=b=>`<div class="art" style="--c:${esc(colourOf(b))}"><span class="ct">${esc(b.title)}</span><span class="ca">${esc((b.authors||[])[0]||"")}</span>${coverSrc(b)?imgTag(coverSrc(b)):""}</div>`;
 function renderCovers(el){
   el.innerHTML=`<div class="covers">${sorted(shown()).map(b=>`<button class="cover" data-id="${esc(b.id)}">${art(b)}<small>${b.rating?stars(b.rating):b.status==="reading"?"Reading now":b.status==="want"?"Want to read":"Read"}${b.finished?" · "+esc(b.finished.slice(0,4)):""}</small></button>`).join("")}</div>`;
 }
@@ -429,7 +431,7 @@ function merge(lists){
     const o=out.find(x=>x.k===k||(c.isbns&&x.isbns&&c.isbns.some(i=>x.isbns.includes(i))));
     if(!o){out.push(Object.assign({k},c));continue}
     o.sources=[...new Set(o.sources.concat(c.sources))];o.links=(o.links||[]).concat(c.links||[]);
-    o.pages=o.pages||c.pages;o.isbns=[...new Set((o.isbns||[]).concat(c.isbns||[]))];
+    o.pages=o.pages||c.pages;o.coverUrl=o.coverUrl||c.coverUrl;o.isbns=[...new Set((o.isbns||[]).concat(c.isbns||[]))];
     o.year=o.year&&c.year?Math.min(+o.year,+c.year):(o.year||c.year);
     o.ratings=(o.ratings||0)+(c.ratings||0);o.editions=Math.max(o.editions||0,c.editions||0);o.avg=o.avg||c.avg;
     if((c.authors||[]).length&&!(o.authors||[]).length)o.authors=c.authors;
@@ -439,6 +441,8 @@ function merge(lists){
 
 /* ---------- catalogues, through the reader's own Firecrawl connector ---------- */
 let mcp=null,ai=null,aiEyes=false;
+/* opened outside Claude (for example on GitHub Pages) the page talks to the catalogues itself */
+const direct=!(window.claude&&typeof window.claude.use==="function");
 function deepFind(x,pred,depth){depth=depth||0;if(depth>9||x==null)return undefined;
   if(typeof x==="string"){const t=x.trim();if(t[0]==="{"||t[0]==="["){try{return deepFind(JSON.parse(t),pred,depth+1)}catch(_){}}return undefined}
   if(typeof x!=="object")return undefined;if(pred(x))return x;
@@ -449,24 +453,34 @@ async function tool(name,input){
   return r&&typeof r==="object"&&"payload" in r?r.payload:r;
 }
 async function openLibrary(q,isbn){
-  const f="key,title,author_name,first_publish_year,number_of_pages_median,isbn,edition_count";
+  const f="key,title,author_name,first_publish_year,number_of_pages_median,isbn,edition_count,cover_i";
   const url=`https://openlibrary.org/search.json?${isbn?"isbn="+isbn:"q="+encodeURIComponent(q)}&limit=10&fields=${f}`;
-  const p=await tool("firecrawl_scrape",{url,formats:["rawHtml"],objective:"Look up a book in Open Library for a personal reading shelf"});
+  const p=direct?await getJSON(url):await tool("firecrawl_scrape",{url,formats:["rawHtml"],objective:"Look up a book in Open Library for a personal reading shelf"});
   const d=deepFind(p,o=>Array.isArray(o.docs));if(!d)throw new Error("ol-shape");
   return d.docs.map(x=>({title:String(x.title||""),authors:(x.author_name||[]).map(String),year:x.first_publish_year||null,pages:x.number_of_pages_median||null,
     isbns:(x.isbn||[]).filter(i=>/^97[89]\d{10}$/.test(i)),editions:x.edition_count||0,sources:["Open Library"],
+    coverUrl:/^\d+$/.test(String(x.cover_i||""))?`https://covers.openlibrary.org/b/id/${x.cover_i}-L.jpg`:"",
     links:x.key&&/^\/works\/OL\w+$/.test(x.key)?[{label:"Open Library",url:"https://openlibrary.org"+x.key}]:[]}));
 }
 async function goodreads(q){
   const p=await tool("alexandria_library_read",{calls:[{provider:"goodreads-com",capability:"books/search_books",options:{query:q}}],objective:"Look up a book on Goodreads for a personal reading shelf"});
   const d=deepFind(p,o=>Array.isArray(o.results)&&("total_results" in o||"query" in o));if(!d)throw new Error("gr-shape");
   return d.results.slice(0,10).map(x=>({title:String(x.title||"").replace(/\s*\([^)]*#\d[^)]*\)\s*$/,""),authors:(x.authors||[]).map(a=>String(a&&a.name||a)).filter(a=>!/^unknown author$/i.test(a)),
-    year:x.published_year||null,ratings:x.ratings_count||0,avg:x.average_rating||0,editions:x.editions_count||0,sources:["Goodreads"],
+    year:x.published_year||null,ratings:x.ratings_count||0,coverUrl:remote(x.image_url),avg:x.average_rating||0,editions:x.editions_count||0,sources:["Goodreads"],
     links:/^https:\/\/www\.goodreads\.com\//.test(x.url||"")?[{label:"Goodreads",url:x.url}]:[]}));
+}
+async function getJSON(url){const r=await fetch(url);if(!r.ok)throw new Error("http "+r.status);return r.json()}
+async function googleBooks(q,isbn){
+  const d=await getJSON(`https://www.googleapis.com/books/v1/volumes?q=${isbn?"isbn:"+isbn:encodeURIComponent(q)}&maxResults=10&printType=books`);
+  return (d.items||[]).map(it=>{const v=it.volumeInfo||{};const ids=v.industryIdentifiers||[];const i13=(ids.find(i=>i.type==="ISBN_13")||{}).identifier;
+    const img=v.imageLinks&&(v.imageLinks.thumbnail||v.imageLinks.smallThumbnail);
+    return {title:String(v.title||""),authors:(v.authors||[]).map(String),year:String(v.publishedDate||"").slice(0,4)||null,pages:v.pageCount||null,isbns:i13?[i13]:[],
+      ratings:v.ratingsCount||0,sources:["Google Books"],coverUrl:img?remote(String(img).replace(/^http:/,"https:").replace("&edge=curl","")):"",
+      links:/^https:\/\/books\.google\./.test(v.infoLink||"")?[{label:"Google Books",url:v.infoLink}]:[]}});
 }
 async function catalogues(queries,want,isbn){
   const jobs=[];
-  for(const q of (isbn?[isbn]:queries)){jobs.push(openLibrary(q,isbn),goodreads(q))}
+  for(const q of (isbn?[isbn]:queries)){jobs.push(openLibrary(q,isbn),direct?googleBooks(q,isbn):goodreads(q))}
   const res=await Promise.allSettled(jobs);
   const ok=res.filter(r=>r.status==="fulfilled").map(r=>r.value);
   if(!ok.length)throw new Error("catalogues-down");
@@ -483,7 +497,8 @@ async function rethink(q){
 (async()=>{mcp=await use("mcp");updateAvail()})();
 (async()=>{ai=await use("sample");if(ai){try{const l=await ai.limits();aiEyes=!!(l&&l.images)}catch(_){aiEyes=false}}updateAvail()})();
 function updateAvail(){
-  const parts=[];
+  const parts=[];if(!direct)parts.push("Book covers from the catalogues show when this page is opened outside Claude, for example from GitHub Pages.");
+  if(direct){$("#avail").textContent="Searches ask Open Library and Google Books directly, and show their real covers. Cover photos are checked for a barcode.";return}
   parts.push(mcp?"Searches ask Open Library and Goodreads through your Firecrawl connector, which uses a few Firecrawl credits per search.":"Searching the catalogues needs your Firecrawl connector. Until it is allowed, add books by hand.");
   parts.push(ai&&aiEyes?"Cover photos are read by Claude.":"Cover photos are checked for a barcode.");
   $("#avail").textContent=parts.join(" ");
@@ -498,11 +513,11 @@ function onShelf(c){return books.find(b=>keyOf(b)===keyOf(c)||(b.isbn&&c.isbns&&
 function showResults(list,label){
   lastCands=list;$("#finderTitle").textContent=label;
   $("#results").innerHTML=list.map((c,i)=>{const mine=onShelf(c);
-    return `<button class="cand" data-i="${i}"><div class="cv" style="background:${esc(seed.color&&i===0?seed.color:colourOf(c))}">${i===0&&seed.cover?`<img src="${esc(seed.cover)}" alt="">`:esc(c.title)}</div>
+    return `<button class="cand" data-i="${i}"><div class="cv" style="background:${esc(seed.color&&i===0?seed.color:colourOf(c))}">${esc(c.title)}${i===0&&seed.cover?imgTag(seed.cover):remote(c.coverUrl)?imgTag(c.coverUrl):""}</div>
     <div><b>${esc(c.title)}</b><small>${esc((c.authors||[]).slice(0,2).join(", ")||"Author unknown")}${c.year?", "+esc(c.year):""}${c.pages?", "+esc(c.pages)+" pages":""}</small>
     <div class="tags">${i===0&&c.score>.75?'<span class="tag strong">Best match</span>':""}${c.sources.length>1?'<span class="tag strong">'+esc(c.sources.join(" and "))+'</span>':'<span class="tag">'+esc(c.sources[0])+'</span>'}${c.avg?'<span class="tag">'+esc(c.avg.toFixed(2))+" on Goodreads</span>":""}${mine?'<span class="tag have">On your shelf</span>':""}</div></div></button>`}).join("");
 }
-function toBook(c){return {id:newId(),title:c.title,authors:c.authors||[],year:c.year||null,pages:c.pages||null,isbn:(c.isbns||[])[0]||null,cover:seed.cover||null,color:seed.color||null,links:c.links||[],sources:c.sources,status:"read",finished:today(),format:"paper",rating:0,notes:"",added:today()}}
+function toBook(c){return {id:newId(),title:c.title,authors:c.authors||[],year:c.year||null,pages:c.pages||null,isbn:(c.isbns||[])[0]||null,cover:seed.cover||null,color:seed.color||null,links:c.links||[],sources:c.sources,coverUrl:remote(c.coverUrl),status:"read",finished:today(),format:"paper",rating:0,notes:"",added:today()}}
 $("#results").addEventListener("click",e=>{const t=e.target.closest(".cand");if(!t)return;const c=lastCands[+t.dataset.i];
   const mine=onShelf(c);if(mine){openDrawer(mine);toast("Already on your shelf");return}
   const b=toBook(c);if(+t.dataset.i!==0){b.cover=null;b.color=null}openDrawer(b,true)});
@@ -515,7 +530,7 @@ async function runText(q,keepPhoto){
   if(!keepPhoto){$("#photoArea").innerHTML="";seed={title:q}}
   const isbn=asISBN(q);
   openFinder(`Asking Open Library and Goodreads about “${q}”`);$("#results").innerHTML="";
-  if(!mcp){showResults([],"The catalogues are not connected yet, so add this one by hand.");return}
+  if(!mcp&&!direct){showResults([],"The catalogues are not connected yet, so add this one by hand.");return}
   try{
     let list=await catalogues([q],toks(q),isbn);if(my!==busy)return;
     if(!isbn&&(!list.length||list[0].score<.55)&&ai){
@@ -571,7 +586,7 @@ async function runPhoto(file){
   if(!isbn&&!seed.title){setSteps(st);showResults([],"I could not tell which book this is. Type the title above, or photograph the back so the barcode shows.");return}
   st.ask="now";setSteps(st);
   const claudeCand=g&&g.title?{title:String(g.title),authors:(g.authors||[]).map(String).filter(Boolean),isbns:isbn?[isbn]:[],sources:["Claude's reading"],links:[],score:.3}:null;
-  if(!mcp){st.ask="done";st.askN="not connected";setSteps(st);showResults(claudeCand?[claudeCand]:[],claudeCand?"Claude's reading of your photo, not checked against a catalogue":"The catalogues are not connected, so add it by hand.");return}
+  if(!mcp&&!direct){st.ask="done";st.askN="not connected";setSteps(st);showResults(claudeCand?[claudeCand]:[],claudeCand?"Claude's reading of your photo, not checked against a catalogue":"The catalogues are not connected, so add it by hand.");return}
   try{
     const queries=[...new Set([[seed.title,seed.author].filter(Boolean).join(" "),...((g&&g.alternatives)||[]).slice(0,1).map(a=>[a.title,a.author].filter(Boolean).join(" "))].filter(Boolean))];
     const want=toks([seed.title,seed.author,g&&g.subtitle].filter(Boolean).join(" "));
